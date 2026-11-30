@@ -1,0 +1,37 @@
+# ── Gradle / 构建产物 ──
+.gradle/
+build/
+app/build/
+/.kotlin/
+kotlin-js-store/
+local.properties
+captures/
+*.hprof
+
+# ── Android Studio / IDE ──
+.idea/
+*.iml
+.DS_Store
+*.log
+
+# ── 签名与密钥（严禁入库）──
+*.keystore
+*.jks
+*.p12
+*.pem
+keystore.properties
+signing.properties
+
+# ── 产物与分发 ──
+*.apk
+*.aab
+*.ap_
+dist/
+release/
+
+# ── 本地运行数据（账号令牌、日志、抓包）──
+accounts.json
+settings.json
+runlog.json
+*.har
+h5_session.json

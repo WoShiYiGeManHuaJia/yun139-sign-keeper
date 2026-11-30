@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">云盘签到管家</string>
+    <string name="a11y_desc">仅用于维持后台进程存活，不读取、不上传任何界面内容</string>
+</resources>
