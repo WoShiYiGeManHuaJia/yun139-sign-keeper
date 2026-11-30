@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: 安全漏洞（勿公开）
-    url: https://github.com/YOUR_GITHUB_NAME/yun139-sign-keeper/security/advisories/new
+    url: https://github.com/WoShiYiGeManHuaJia/yun139-sign-keeper/security/advisories/new
     about: 涉及数据外传、令牌泄露、提权绕过的问题请走私密渠道，见 SECURITY.md

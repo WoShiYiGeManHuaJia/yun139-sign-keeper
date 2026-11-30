@@ -41,7 +41,7 @@
 ## 构建
 
 ```bash
-git clone https://github.com/YOUR_GITHUB_NAME/yun139-sign-keeper.git
+git clone https://github.com/WoShiYiGeManHuaJia/yun139-sign-keeper.git
 cd yun139-sign-keeper
 
 # 指定 SDK 路径（二选一）
@@ -163,7 +163,7 @@ grep -rn "ContactsContract\|MediaStore\|READ_SMS\|getExternalStorage" app/src/ma
 | 位置 | 占位符 | 说明 |
 |---|---|---|
 | `Engine.kt` 的 `DEV_ID` | 空串 | 云盘 App 的设备标识（SMID），需自行抓包获取，或运行时调用 `Engine.setDeviceId()` 注入 |
-| `Announce.kt` 的 `URLS` | `YOUR_GITHUB_NAME` | 远程公告仓库地址，可改成你自己的，或直接留空只用内置公告 |
+| `Announce.kt` 的 `URLS` | 已指向公开仓库 `yun139-announce` | 想改成自己的公告仓库时替换即可；留空则只用 assets 内置公告 |
 | `Activate.kt` 的 `LOCAL_CODES` | 空列表 | 分享版激活码表，自用版不校验，无需填 |
 
 ---

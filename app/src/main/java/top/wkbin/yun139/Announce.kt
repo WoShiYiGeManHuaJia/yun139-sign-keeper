@@ -15,9 +15,9 @@ object Announce {
 
     // 按国内可达性排序：fastly.jsdelivr > cdn.jsdelivr > raw.githubusercontent
     private val URLS = arrayOf(
-        "https://fastly.jsdelivr.net/gh/YOUR_GITHUB_NAME/yun139-announce@main/announcement.json",
-        "https://cdn.jsdelivr.net/gh/YOUR_GITHUB_NAME/yun139-announce@main/announcement.json",
-        "https://raw.githubusercontent.com/YOUR_GITHUB_NAME/yun139-announce/main/announcement.json"
+        "https://fastly.jsdelivr.net/gh/WoShiYiGeManHuaJia/yun139-announce@main/announcement.json",
+        "https://cdn.jsdelivr.net/gh/WoShiYiGeManHuaJia/yun139-announce@main/announcement.json",
+        "https://raw.githubusercontent.com/WoShiYiGeManHuaJia/yun139-announce/main/announcement.json"
     )
 
     fun cached(ctx: Context): String =

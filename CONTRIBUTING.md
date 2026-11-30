@@ -32,7 +32,7 @@ Issue 里请注明：Android 版本、机型、是否启用 Shizuku、失败是�
 |---|---|
 | 真实手机号 | 提交前 grep 一遍 `1[3-9]\d{9}` |
 | 设备标识 | SMID / deviceId / IMEI / MAC |
-| 开发者 GitHub 用户名 | 用 `YOUR_GITHUB_NAME` 占位 |
+| 开发者个人账号 | 涉及外部仓库地址时用占位符，别把私人账号写死进代码 |
 | 签名文件 | `*.jks` / `*.keystore` 已在 `.gitignore` |
 | 抓包原始文件 | `*.har` 已在 `.gitignore` |
 
