@@ -1,6 +1,15 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+/** 本地私有配置（signing.properties，已被 .gitignore 排除）。
+ *  仓库里不放签名密码、也不放领豆 deviceId —— 克隆者自己建一份即可。 */
+val priv = Properties().apply {
+    val f = rootProject.file("signing.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
 }
 
 android {
@@ -13,8 +22,22 @@ android {
         applicationId = "top.wkbin.yun139"
         minSdk = 26
         targetSdk = 31
-        versionCode = 80
-        versionName = "1.69"
+        versionCode = 81
+        versionName = "1.70"
+        // 领豆 deviceId 池：仓库里留空，本地 signing.properties 注入
+        val pool = priv.getProperty("smidPool", "")
+        buildConfigField("String", "SMID_POOL", "\"${pool.replace("\"", "\\\"")}\"")
+    }
+    signingConfigs {
+        create("rel") {
+            val sf = priv.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+            if (sf != null) {
+                storeFile = rootProject.file(sf)
+                storePassword = priv.getProperty("storePassword", "")
+                keyAlias = priv.getProperty("keyAlias", "")
+                keyPassword = priv.getProperty("keyPassword", "")
+            }
+        }
     }
     flavorDimensions += "distribution"
     productFlavors {
@@ -35,6 +58,9 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = false
+            if (priv.getProperty("storeFile")?.isNotBlank() == true) {
+                signingConfig = signingConfigs.getByName("rel")
+            }
         }
         /* 加固型：专门用于分享版交付。继承 release 的全部配置，额外开启
            R8 混淆 + 资源裁剪，自用版(release)完全不受影响。 */

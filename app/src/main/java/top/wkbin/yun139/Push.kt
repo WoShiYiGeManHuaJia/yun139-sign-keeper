@@ -83,17 +83,16 @@ object Push {
             .apply { timeZone = java.util.TimeZone.getTimeZone("Asia/Shanghai") }
             .format(java.util.Date()))
 
-    /** 签到轮结束后推送战报（未配置则静默跳过；失败写 RunLog 可见） */
+    /** 签到轮结束后推送战报（走 PushChannels 17 渠道；未配置则静默跳过；失败写 RunLog） */
     fun maybePushSummary(ctx: Context, text: String) {
-        val cfg = SettingsStore.load(ctx)
-        if (cfg.pushChannel.isBlank()) {
-            RunLog.add("📮 未配置推送通道（到「结果推送」页设置钉钉）")
+        if (PushChannels.channel(ctx).isBlank()) {
+            RunLog.add("📮 未配置推送渠道（到「结果推送」页选一个）")
             RunLog.save(ctx)
             return
         }
         Thread {
             try {
-                val r = send(cfg, "【签到战报】\n$text")
+                val r = PushChannels.send(ctx, "【签到战报】\n$text")
                 RunLog.add("📮 战报已推送（$r）")
             } catch (e: Exception) {
                 RunLog.add("📮 推送失败：${e.message?.take(80)}")

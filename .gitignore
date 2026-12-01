@@ -35,3 +35,6 @@ settings.json
 runlog.json
 *.har
 h5_session.json
+
+# ── 本机构建环境（aapt2 路径等，因机器而异）──
+gradle.properties.local

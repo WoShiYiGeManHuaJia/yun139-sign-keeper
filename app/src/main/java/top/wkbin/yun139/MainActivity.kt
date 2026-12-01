@@ -685,123 +685,197 @@ POST https://client.app.coc.10086.cn/biz-orange/LN/uamonekeylogin/autoLogin
             text = "每次自动/手动签到完成后，把战报推送到你选的平台。"; textSize = 12f
             setTextColor(Color.parseColor(C_SUB)); setPadding(0, dp(4), 0, dp(12))
         })
-        c1.addView(fieldLabel("选择推送渠道"))
-        fun chip(v: TextView, on: Boolean) {
-            v.background = round(if (on) C_PRIMARY else "#FFFFFF", 12f)
-            v.setTextColor(Color.parseColor(if (on) "#FFFFFF" else C_TEXT))
+        c1.addView(fieldLabel("选择推送渠道（17 个）"))
+        val chipWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val fieldWrap = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val statusTv = TextView(this).apply {
+            textSize = 12f; setPadding(dp(4), dp(12), dp(4), 0); setTextColor(Color.parseColor(C_SUB))
         }
-        fun setChannel(ch: String) {
-            curChannel = ch
-            chip(chDing, ch == "ding"); chip(chWecom, ch == "wecom"); chip(chFei, ch == "feishu"); chip(chMail, ch == "mail")
-            urlBox.hint = when (ch) {
-                "ding" -> "钉钉机器人 Webhook 地址（access_token=…）"
-                "wecom" -> "企业微信机器人 Webhook 地址（key=…）"
-                "feishu" -> "飞书自定义机器人 Webhook 地址（hook/…）"
-                else -> "（邮箱模式不用填）"
+        val tipTv = TextView(this).apply {
+            textSize = 11f; setTextColor(Color.parseColor(C_SUB)); setPadding(dp(4), dp(12), dp(4), 0)
+        }
+        val fieldBoxes = mutableMapOf<String, EditText>()
+        val chipMap = mutableMapOf<String, TextView>()
+
+        fun paintChips() {
+            for ((id, v) in chipMap) {
+                val on = id == curChannel
+                v.background = round(if (on) C_PRIMARY else "#FFFFFF", 12f)
+                v.setTextColor(Color.parseColor(if (on) "#FFFFFF" else C_TEXT))
             }
-            secretBox.visibility = if (ch == "ding" || ch == "feishu") View.VISIBLE else View.GONE
-            secretBox.hint = if (ch == "ding") "加签密钥 SEC…（钉钉安全设置选「加签」才填，选自定义关键词则留空）"
-                             else "签名校验密钥（飞书机器人开启「签名校验」才填）"
-            mailBox.visibility = if (ch == "mail") View.VISIBLE else View.GONE
-            if (this::pushStatus.isInitialized) {
-                val saved = SettingsStore.load(this@MainActivity)
-                pushStatus.text = when (ch) {
-                    "ding" -> if (saved.dingUrl.isNotBlank()) "已保存：钉钉 ✓（输入框保持空白保护隐私，测试将用已存配置）" else "尚未配置"
-                    "wecom" -> if (saved.wecomUrl.isNotBlank()) "已保存：企业微信 ✓（输入框保持空白，测试将用已存配置）" else "尚未配置"
-                    "feishu" -> if (saved.feishuUrl.isNotBlank()) "已保存：飞书 ✓（输入框保持空白，测试将用已存配置）" else "尚未配置"
-                    else -> if (saved.mailHost.isNotBlank()) "已保存：邮箱 ✓（输入框保持空白，测试将用已存配置）" else "尚未配置"
+        }
+
+        fun renderFields() {
+            fieldWrap.removeAllViews(); fieldBoxes.clear()
+            val sp = PushChannels.specOf(curChannel)
+            if (sp == null) return
+            for (fd in sp.fields) {
+                fieldWrap.addView(fieldLabel(fd.label + if (fd.required) " *" else ""))
+                val saved = PushChannels.field(this, sp.id, fd.key)
+                if (fd.kind == PushChannels.Kind.CHOICE) {
+                    val rowC = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                    var cur = saved.ifBlank { fd.options.firstOrNull() ?: "" }
+                    val btns = mutableMapOf<String, TextView>()
+                    for (opt in fd.options) {
+                        val b = TextView(this).apply {
+                            text = if (opt == "group") "群聊" else "私聊"
+                            textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(9), 0, dp(9))
+                            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                            setOnClickListener {
+                                cur = opt
+                                for ((k, v) in btns) {
+                                    val on = k == opt
+                                    v.background = round(if (on) C_PRIMARY else "#FFFFFF", 12f)
+                                    v.setTextColor(Color.parseColor(if (on) "#FFFFFF" else C_TEXT))
+                                }
+                                PushChannels.saveField(this@MainActivity, sp.id, fd.key, opt)
+                            }
+                        }
+                        val on = opt == cur
+                        b.background = round(if (on) C_PRIMARY else "#FFFFFF", 12f)
+                        b.setTextColor(Color.parseColor(if (on) "#FFFFFF" else C_TEXT))
+                        btns[opt] = b; rowC.addView(b)
+                    }
+                    fieldWrap.addView(rowC)
+                } else {
+                    val box = EditText(this).apply {
+                        hint = if (saved.isNotBlank()) "已保存（留空＝继续用已存值）" else fd.hint
+                        setSingleLine(true); textSize = 12f
+                        setText("")
+                        if (fd.kind == PushChannels.Kind.PASSWORD) {
+                            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+                        }
+                        setTextColor(Color.parseColor(C_TEXT))
+                        setBackground(round("#FFFFFF", 12f)); setPadding(dp(10), dp(8), dp(10), dp(8))
+                        layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                    }
+                    fieldBoxes[fd.key] = box
+                    fieldWrap.addView(box)
                 }
-                pushStatus.setTextColor(Color.parseColor(C_OK))
             }
+            tipTv.text = "💡 " + sp.tip
+            val ready = PushChannels.configured(this, sp.id)
+            statusTv.text = if (ready) "✓ 已配置（可以直接点发送测试）" else "尚未配置完整"
+            statusTv.setTextColor(Color.parseColor(if (ready) C_OK else C_SUB))
         }
-        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        chDing = TextView(this).apply {
-            text = "钉钉"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            setOnClickListener { setChannel("ding") }
+
+        // 三列 chips，点一个切一个
+        var rowChip: LinearLayout? = null
+        for ((i, sp) in PushChannels.SPECS.withIndex()) {
+            if (i % 3 == 0) {
+                rowChip = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6) }
+                }
+                chipWrap.addView(rowChip)
+            }
+            val tv = TextView(this).apply {
+                text = sp.emoji + " " + sp.name
+                textSize = 12f; gravity = Gravity.CENTER; setPadding(0, dp(9), 0, dp(9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) }
+                setOnClickListener { curChannel = sp.id; paintChips(); renderFields() }
+            }
+            chipMap[sp.id] = tv
+            rowChip?.addView(tv)
         }
-        chWecom = TextView(this).apply {
-            text = "企业微信"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            setOnClickListener { setChannel("wecom") }
-        }
-        chMail = TextView(this).apply {
-            text = "邮箱"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            setOnClickListener { setChannel("mail") }
-        }
-        chFei = TextView(this).apply {
-            text = "飞书"; textSize = 13f; setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(10))
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(8) }
-            setOnClickListener { setChannel("feishu") }
-        }
-        chipRow.addView(chDing); chipRow.addView(chWecom); chipRow.addView(chFei); chipRow.addView(chMail)
-        c1.addView(chipRow)
-        c1.addView(fieldLabel("Webhook / 邮箱配置"))
-        urlBox = input("https://oapi.dingtalk.com/robot/send?access_token=...")
-        c1.addView(urlBox)
-        secretBox = input("加签密钥 SEC…（钉钉安全设置选「加签」才填，选自定义关键词则留空）")
-        secretBox.visibility = View.GONE
-        c1.addView(secretBox)
-        mailBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; visibility = View.GONE }
-        mailBox.addView(fieldLabel("SMTP 服务器（如 smtp.qq.com）")); hostBox = input("smtp.qq.com"); mailBox.addView(hostBox)
-        mailBox.addView(fieldLabel("端口（465=SSL 推荐，587=STARTTLS）")); portBox = input("465"); mailBox.addView(portBox)
-        mailBox.addView(fieldLabel("邮箱账号（发件人）")); userBox = input("you@qq.com"); mailBox.addView(userBox)
-        mailBox.addView(fieldLabel("授权码（不是登录密码，在邮箱设置里生成）")); passBox = input("授权码", isPass = true); mailBox.addView(passBox)
-        mailBox.addView(fieldLabel("收件人邮箱")); toBox = input("target@qq.com"); mailBox.addView(toBox)
-        c1.addView(mailBox)
+        c1.addView(chipWrap)
+        c1.addView(fieldWrap)
+
         val btnRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(14), 0, 0) }
         btnRow.addView(ghost("💾 保存配置") {
-            val c = SettingsStore.load(this@MainActivity)
-            c.pushChannel = curChannel; c.dingUrl = urlBox.text.toString().trim()
-            c.dingSecret = secretBox.text.toString().trim(); c.feishuSecret = secretBox.text.toString().trim()
-            c.wecomUrl = urlBox.text.toString().trim(); c.feishuUrl = urlBox.text.toString().trim()
-            c.mailHost = hostBox.text.toString().trim(); c.mailPort = portBox.text.toString().trim()
-            c.mailUser = userBox.text.toString().trim(); c.mailPass = passBox.text.toString().trim()
-            c.mailTo = toBox.text.toString().trim()
-            SettingsStore.save(this@MainActivity, c)
-            urlBox.setText(""); secretBox.setText("")
-            hostBox.setText(""); portBox.setText(""); userBox.setText(""); passBox.setText(""); toBox.setText("")
-            pushStatus.text = "✓ 已保存并清空输入框（隐私保护；测试将自动使用已存配置）"
-            pushStatus.setTextColor(Color.parseColor(C_OK))
-            Toast.makeText(this@MainActivity, "配置已保存", Toast.LENGTH_SHORT).show()
+            val sp = PushChannels.specOf(curChannel)
+            if (sp == null) {
+                Toast.makeText(this@MainActivity, "先选一个渠道", Toast.LENGTH_SHORT).show()
+            } else {
+                // 只写非空项：输入框保存后即清空，空值不能把已存配置冲掉
+                for ((k, box) in fieldBoxes) {
+                    val v = box.text.toString().trim()
+                    if (v.isNotEmpty()) PushChannels.saveField(this@MainActivity, sp.id, k, v)
+                }
+                PushChannels.setChannel(this@MainActivity, sp.id)
+                // 保存后立刻清空，避免凭证留在界面上
+                renderFields()
+                val ready = PushChannels.configured(this, sp.id)
+                statusTv.text = if (ready) "✓ 已保存并清空输入框（${sp.name}，测试将用已存配置）"
+                                else "已保存，但必填项还缺"
+                statusTv.setTextColor(Color.parseColor(if (ready) C_OK else C_ERR))
+                Toast.makeText(this@MainActivity, "已保存", Toast.LENGTH_SHORT).show()
+            }
         })
         btnRow.addView(ghost("📤 发送测试") {
-            val saved = SettingsStore.load(this@MainActivity)
-            val c = SettingsStore.Cfg().apply {
-                pushChannel = curChannel
-                dingUrl = urlBox.text.toString().trim().ifBlank { saved.dingUrl }
-                dingSecret = secretBox.text.toString().trim().ifBlank { saved.dingSecret }
-                feishuSecret = secretBox.text.toString().trim().ifBlank { saved.feishuSecret }
-                wecomUrl = urlBox.text.toString().trim().ifBlank { saved.wecomUrl }
-                feishuUrl = urlBox.text.toString().trim().ifBlank { saved.feishuUrl }
-                mailHost = hostBox.text.toString().trim().ifBlank { saved.mailHost }
-                mailPort = portBox.text.toString().trim().ifBlank { saved.mailPort }
-                mailUser = userBox.text.toString().trim().ifBlank { saved.mailUser }
-                mailPass = passBox.text.toString().trim().ifBlank { saved.mailPass }
-                mailTo = toBox.text.toString().trim().ifBlank { saved.mailTo }
-            }
-            pushStatus.text = "正在测试…"; pushStatus.setTextColor(Color.parseColor(C_SUB))
+            statusTv.text = "正在测试…"; statusTv.setTextColor(Color.parseColor(C_SUB))
             Thread {
-                val r = try { Push.test(c) } catch (e: Exception) { "❌ ${e.message}" }
+                val r = try { PushChannels.test(this) } catch (e: Exception) { "❌ ${e.message}" }
                 runOnUiThread {
-                    pushStatus.text = r
-                    pushStatus.setTextColor(Color.parseColor(if (r.startsWith("✅") || r.startsWith("HTTP 200")) C_OK else C_ERR))
+                    statusTv.text = r
+                    statusTv.setTextColor(Color.parseColor(if (r.startsWith("❌")) C_ERR else C_OK))
                 }
             }.start()
         })
         c1.addView(btnRow)
-        pushStatus = TextView(this).apply {
-            textSize = 12f; setPadding(dp(4), dp(10), dp(4), 0); setTextColor(Color.parseColor(C_SUB))
-        }
-        c1.addView(pushStatus)
+        c1.addView(statusTv)
+        c1.addView(tipTv)
+
+        curChannel = PushChannels.channel(this)
+        if (PushChannels.specOf(curChannel) == null) curChannel = PushChannels.SPECS.first().id
+        paintChips()
+        renderFields()
+
+        // ═══ 领豆通道（deviceId）═══
+        // 只显示「是否可用」，绝不把值摆出来：这值等于身份凭证，露出来对用户没有任何好处。
         c1.addView(TextView(this).apply {
-            textSize = 11f; setTextColor(Color.parseColor(C_SUB)); setPadding(dp(4), dp(14), dp(4), 0)
-            text = "钉钉/企业微信：群设置里添加「自定义机器人」拿到 Webhook 地址。\n邮箱：QQ/163 需在邮箱设置里开启 SMTP 并生成「授权码」当密码。"
+            text = "领豆通道"; textSize = 14f; setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor(C_TEXT)); setPadding(dp(4), dp(22), dp(4), dp(4))
+        })
+        val chStatus = TextView(this).apply {
+            textSize = 11f; setTextColor(Color.parseColor(C_SUB)); setPadding(dp(4), 0, dp(4), dp(6))
+            text = if (Engine.hasBuiltInDeviceId())
+                "已内置可用通道（${Engine.deviceIdPoolSize()} 组，失效自动切换），正常无需任何设置。\n" +
+                "只有日志出现「池内全部失效」时才需要补一个：留着备用，平时不用管。"
+            else
+                "本包未内置通道（开源仓库版）。如果日志出现「deviceId 校验失败」，点下面「补充备用通道」粘一个即可。"
+        }
+        c1.addView(chStatus)
+        val smidBox = EditText(this).apply {
+            hint = "备用通道（留空即用内置）"
+            setSingleLine(true); textSize = 11f
+            setTextColor(Color.parseColor(C_TEXT))
+            setBackground(round("#FFFFFF", 12f)); setPadding(dp(10), dp(8), dp(10), dp(8))
+            visibility = android.view.View.GONE
+        }
+        c1.addView(smidBox)
+        val toggleLink = TextView(this).apply {
+            text = "补充备用通道 ›"; textSize = 11f; setTextColor(Color.parseColor(C_PRIMARY))
+            setPadding(dp(4), dp(8), dp(4), 0)
+            setOnClickListener {
+                if (smidBox.visibility == android.view.View.GONE) {
+                    smidBox.visibility = android.view.View.VISIBLE
+                    text = "收起 ˄"
+                } else {
+                    smidBox.visibility = android.view.View.GONE
+                    text = "补充备用通道 ›"
+                }
+            }
+        }
+        c1.addView(toggleLink)
+        c1.addView(TextView(this).apply {
+            text = "保存备用通道"; textSize = 13f; setTypeface(typeface, Typeface.BOLD)
+            gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = grad(C_PRIMARY, "#5B91FF", 14f)
+            setPadding(dp(12), dp(11), dp(12), dp(11))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(10) }
+            setOnClickListener {
+                val v = smidBox.text.toString().trim()
+                if (v.isBlank()) { Toast.makeText(this@MainActivity, "没填内容", Toast.LENGTH_SHORT).show(); return@setOnClickListener }
+                getSharedPreferences("cmcc_dev", MODE_PRIVATE).edit().putString("smid", v).apply()
+                Engine.setDeviceId(v)
+                smidBox.setText("")
+                smidBox.visibility = android.view.View.GONE
+                toggleLink.text = "补充备用通道 ›"
+                chStatus.text = "已启用你补充的备用通道。\n想回到内置通道：清空后再保存一次即可。"
+                RunLog.add("⚙ 领豆通道已切换为用户指定值（${v.length} 字符）")
+                Toast.makeText(this@MainActivity, "✅ 已保存", Toast.LENGTH_SHORT).show()
+            }
         })
         tab1 = s1
         s1.addView(c1); content.addView(s1)
@@ -877,9 +951,7 @@ POST https://client.app.coc.10086.cn/biz-orange/LN/uamonekeylogin/autoLogin
         root.addView(bar, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setContentView(root)
 
-        val cfg = SettingsStore.load(this)
-        curChannel = cfg.pushChannel
-        setChannel(if (cfg.pushChannel.isEmpty()) "ding" else cfg.pushChannel)
+        curChannel = PushChannels.channel(this)
         updateTimeText()
         val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
         if (!pm.isIgnoringBatteryOptimizations(packageName)) {

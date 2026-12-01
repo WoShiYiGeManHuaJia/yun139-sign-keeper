@@ -16,20 +16,45 @@ object Engine {
     const val UA = "MCloudApp/10.3.0"
     const val REFRESH_DAYS = 30
     /**
-     * 云盘 App 的设备标识（SMID）。
+     * 云盘 App 的设备标识（SMID，65 字节随机数的 Base64）。
      *
-     * 这是**设备级**标识，同一台手机上的多个账号共用同一个值；服务端在部分接口会校验其有效性。
-     * 出于隐私考虑，仓库中不放任何真实值。使用前请自行抓包获取，然后二选一：
-     *   - 修改这里的默认值；
-     *   - 运行时调用 [setDeviceId] 注入（例如从 SharedPreferences / 用户输入读取）。
+     * ★ 2026-12-01 抓包实锤：`/ycloud/signin/page/receiveV3` 领豆接口**强制校验**这个值——
+     *   - 传空串   → code=615「活动太火爆啦，兑换失败」
+     *   - 传随机值 → code=614「活动太火爆啦，锁定失败」
+     *   - 传真机值 → code=0，正常到账
+     *   即：不填或填错 = 任务做完了豆子永远领不到。
      *
-     * 留空时接口仍会发出请求，但服务端可能返回设备校验失败（code≠0）。
+     * ⚠ 2026-12-01 追加实测（关键）：这个值**不与手机绑定**，也不与账号绑定。
+     *   - 传任意"服务端注册过的"真机值 → code=0，任何账号、任何手机都能用（A/B/C 三个值互测全过）
+     *   - 传随机 65 字节         → code=614（服务端有一份已注册 SMID 白名单）
+     *   所以分享给别人**不需要让对方抓包**：程序里内置一组有效值，逐个试到 code=0 即可。
      */
+    /** 已知可用的 SMID 池。仓库源码里为空，由本地 signing.properties 的 smidPool 注入
+     *  BuildConfig.SMID_POOL（构建时逗号分隔）。没有配置时不内置任何值，走"用户自己填"路径。 */
+    private val DEV_ID_POOL: Array<String> = try {
+        top.wkbin.yun139.BuildConfig.SMID_POOL.split(",")
+            .map { it.trim() }.filter { it.isNotBlank() }.toTypedArray()
+    } catch (_: Throwable) { emptyArray() }
+
     @Volatile
-    var DEV_ID: String = ""
+    var DEV_ID: String = DEV_ID_POOL.firstOrNull() ?: ""
         private set
 
-    fun setDeviceId(id: String) { DEV_ID = id.trim() }
+    fun setDeviceId(id: String) { if (id.isNotBlank()) DEV_ID = id.trim() }
+
+    /** 内置池里有几组可用通道（UI 只报数量，不暴露值） */
+    fun deviceIdPoolSize(): Int = DEV_ID_POOL.size
+
+    /** 池里有没有值（UI 据此决定提示文案） */
+    fun hasBuiltInDeviceId(): Boolean = DEV_ID_POOL.isNotEmpty()
+
+    /** 换下一个池内 deviceId（当前值被判无效时调用） */
+    fun rotateDeviceId() {
+        val cur = DEV_ID_POOL.indexOf(DEV_ID)
+        val next = if (cur < 0) 0 else (cur + 1).mod(DEV_ID_POOL.size)
+        DEV_ID = DEV_ID_POOL[next]
+        RunLog.add("🔄 领豆 deviceId 轮换到 #${next + 1}")
+    }
     /** H5 浏览器 UA（vip.yun.139.com / m.mcloud.139.com 的 H5 接口用） */
     const val UA_H5 = "Mozilla/5.0 (Linux; Android 14; Pixel 7 Build/UQ1A.240205.002; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/136.0.0.0 Mobile Safari/537.36"
     class TokenDead(msg: String) : Exception(msg)
@@ -234,7 +259,14 @@ object Engine {
         throw RuntimeException("任务接口全部主机失败: ${lastErr?.message?.take(80)}")
     }
 
-    private data class CloudTask(val id: String, val name: String, val state: String, val steps: List<String>)
+    private data class CloudTask(
+        val id: String, val name: String, val state: String, val steps: List<String>,
+        val currStep: Int = 0, val process: Int = 0
+    )
+
+    /** 需要"真的去用一次某功能"才推进的任务 id（2026-12-01 抓包实锤）
+     *  609 和AI助手对话 / 547 加入知识库 走接口；585 AI相机 需要 App 内拍照，只能到第二步 */
+    private val AI_TASKS = setOf("609", "547")
 
     /** 云朵任务列表（2026-11-03 对齐开源项目 caiyun-ref：taskListV3，直连 m.mcloud.139.com）。
      *  老接口 /market/signin/task/taskList 走 caiyun.feixin 域，在 App 内同样易卡。 */
@@ -256,7 +288,8 @@ object Engine {
             val st = t.optJSONArray("steps")
             if (st != null) for (k in 0 until st.length()) steps.add(st.optString(k))
             out.add(CloudTask(t.optString("id"), t.optString("name").replace(Regex("<[^>]*>"), ""),
-                t.optString("state"), steps.distinct()))
+                t.optString("state"), steps.distinct(),
+                t.optInt("currstep", 0), t.optInt("process", 0)))
         }
         return out
     }
@@ -303,26 +336,46 @@ object Engine {
         c in 200..299 && JSONObject(t).optString("code") == "0"
     } catch (_: Exception) { false }
 
-    /** 做"一键类"任务 + 上传/分享真实任务；多轮推进（每任务最多3轮点击）；返回完成的任务名列表 */
+    /** 做任务：一键类多步推进 + AI类真用一次 + 上传/分享真实任务；返回已完成任务名列表 */
     fun doEasyTasks(jwt: String, acc: Account? = null): List<String> {
         val done = mutableListOf<String>()
         // ⓪ 注册 deviceId（新版云朵中心要求，开源项目 doTaskPost 同款）
         doTaskPost(jwt)
-        // ① 一键类任务：多轮推进（同一任务可能分多步计数，最多 3 轮，无进展即停）
+        // ① AI 类任务：必须先真的用一次功能（否则点 click 只涨 currstep 不变 FINISH）
+        if (acc != null) {
+            try {
+                val before = fetchTaskList(jwt).filter { it.id in AI_TASKS && it.state != "FINISH" }
+                if (before.isNotEmpty()) {
+                    for (t in before) {
+                        when (t.id) {
+                            "609" -> TaskAi.chat(acc)
+                            "547" -> TaskAi.joinKnowledgeBase(acc)
+                        }
+                        try { Thread.sleep(600) } catch (_: InterruptedException) { }
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        // ② 一键类任务：多轮推进。判定"有进展"用 currstep/process 变化，不再只看 click 返回值
+        //   （click 恒返回 code=0，之前无脑累加导致每轮都"有进展"，任务其实没动）
         try {
-            for (round in 0 until 3) {
-                val changed = mutableListOf<String>()
-                for (t in fetchTaskList(jwt)) {
+            var prevSig: String? = null
+            for (round in 0 until 4) {
+                val list = fetchTaskList(jwt)
+                val sig = list.joinToString("|") { "${it.id}:${it.state}:${it.currStep}:${it.process}" }
+                if (sig == prevSig) break
+                prevSig = sig
+                for (t in list) {
                     if (t.state == "FINISH") continue
                     if (!t.steps.contains("click")) continue
-                    if (clickTask(jwt, t.id)) changed.add(t.name)
-                    try { Thread.sleep(500) } catch (_: InterruptedException) { }
+                    if (clickTask(jwt, t.id)) {
+                        try { Thread.sleep(450) } catch (_: InterruptedException) { }
+                    }
                 }
-                if (changed.isEmpty()) break
-                done.addAll(changed)
+                for (t in fetchTaskList(jwt)) if (t.state == "FINISH") done.add(t.name)
             }
         } catch (_: Exception) { }
-        // ② 上传/分享真实任务（需要 Account）
+        // ③ 上传/分享真实任务（需要 Account）
         if (acc != null) {
             try {
                 val real = TaskExtra.runRealTasks(jwt, acc.bodyB64, acc.phone,
@@ -331,7 +384,7 @@ object Engine {
                 done.addAll(real)
             } catch (_: Exception) { }
         }
-        // ③ 逐个领任务奖励（开源项目 receiveTask 同款：完成任务后要单独领奖才有豆）
+        // ④ 领任务奖励：只对"本次运行里刚变 FINISH"的领，避免每次全量刷一遍
         try {
             for (t in fetchTaskList(jwt)) {
                 if (t.state == "FINISH" && t.id.isNotBlank()) {
@@ -520,11 +573,19 @@ object Engine {
             if (acc != null) { val sc = r0.optInt("signCount", -1); if (sc > 0) acc.accumulate = sc }
             val arr = r0.optJSONArray("receiveList") ?: r0.optJSONArray("taskList") ?: r0.optJSONArray("list")
             if (arr == null || arr.length() == 0) return Triple(0, "（无待领豆）", b0)
-            // ① 一键领取（cloudType=4 变体；615=当前无可领）
-            val (_, t1) = http("https://m.mcloud.139.com/ycloud/signin/page/receiveV3", "POST",
-                "{\"client\":\"app\",\"cloudId\":\"\",\"cloudType\":4,\"deviceId\":\"$DEV_ID\"}".toByteArray(), h + ("Content-Type" to "application/json;charset=UTF-8"))
-            val c1 = try { JSONObject(t1).optString("code") } catch (_: Exception) { "?" }
+            // ① 一键领取（cloudType=4 = 页面「一键领取」按钮原参，实测能一次清空所有类型气泡）
+            //   ★ deviceId 校验失败（614/615）就换池里下一个重试，最多试完整个池。
+            //     分享给别人的手机时，内置值大概率直接可用；万一失效也能自愈，不需要对方抓包。
+            var c1 = "?"
+            for (attempt in 0 until DEV_ID_POOL.size) {
+                val (_, t1) = http("https://m.mcloud.139.com/ycloud/signin/page/receiveV3", "POST",
+                    "{\"client\":\"app\",\"cloudId\":\"\",\"cloudType\":4,\"deviceId\":\"$DEV_ID\"}".toByteArray(), h + ("Content-Type" to "application/json;charset=UTF-8"))
+                c1 = try { JSONObject(t1).optString("code") } catch (_: Exception) { "?" }
+                if (c1 != "615" && c1 != "614") break
+                if (attempt < DEV_ID_POOL.size - 1) rotateDeviceId()
+            }
             try { Thread.sleep(600) } catch (_: InterruptedException) { }
+            if (c1 == "615" || c1 == "614") RunLog.add("⚠ 领豆: deviceId 池内全部失效(code=$c1)，请在设置页粘贴自己抓的 deviceId")
             // ② 逐个领：id=recordId 优先，失败换 cloudId 再试一次（探测逻辑.md 实锤：cloudId 必须数字、cloudType 用原值）
             val det = mutableListOf<String>()
             fun post(id: Long, ct: Int, cli: String = "app"): Pair<String, Int> {
@@ -556,20 +617,46 @@ object Engine {
                 try { Thread.sleep(600) } catch (_: InterruptedException) { }
             }
             // ③ 对账：API 零进账才点气泡（1 轮省时——点击对 type3 无效已实锤）
-            val mid = cloudNum(jwt, h).let { if (it >= 0) it else b0 }
-            val apiGot = (mid - b0).coerceAtLeast(0)
-            var bubbleGot = 0
-            val left = pull()?.optInt("toReceive", 0) ?: 0
-            var clickDiag = ""
-            if (apiGot == 0 && left > 0) {
-                try {
-                    clickDiag = WebRunner.clickBubbles(jwt)
-                    val b1 = cloudNum(jwt, h).let { if (it >= 0) it else mid }
-                    bubbleGot = (b1 - mid).coerceAtLeast(0)
-                } catch (_: Exception) { }
+            // ③ 收尾：气泡可能晚到。实测同一批任务里，604/620 的奖励 1 秒内就到，
+            //    319 这类要等服务端异步入账，扫一次大概率扫空 —— 所以这里轮询最多 3 轮、
+            //    每轮之间等 4 秒，直到「没有待领」或「连续两轮没变化」为止。
+            var total = cloudNum(jwt, h).let { if (it >= 0) it else b0 }
+            var prevLeft = -1
+            var prevTotal = total
+            for (round in 0 until 3) {
+                val rNow = pull()
+                val left = rNow?.optInt("toReceive", 0) ?: 0
+                if (left > 0) {
+                    // a) 先试接口逐条领（带 deviceId，最稳）
+                    val list = rNow?.optJSONArray("receiveList")
+                    if (list != null) {
+                        for (i in 0 until list.length()) {
+                            val x = list.optJSONObject(i) ?: continue
+                            val ct = x.optInt("cloudType", -1)
+                            if (ct == 2) continue
+                            val rid = if (x.has("recordId") && !x.isNull("recordId")) x.optLong("recordId", 0L) else 0L
+                            val cid = if (x.has("cloudId") && !x.isNull("cloudId")) x.optLong("cloudId", 0L) else 0L
+                            if (rid <= 0 && cid <= 0) continue
+                            post(if (rid > 0) rid else cid, ct, "app")
+                            try { Thread.sleep(400) } catch (_: InterruptedException) { }
+                        }
+                    }
+                    // b) 接口没清干净再走页面点气泡兜底
+                    val stillLeft = pull()?.optInt("toReceive", 0) ?: 0
+                    if (stillLeft > 0) {
+                        try { WebRunner.clickBubbles(jwt) } catch (_: Exception) { }
+                    }
+                    try { Thread.sleep(800) } catch (_: InterruptedException) { }
+                    total = cloudNum(jwt, h).let { if (it >= 0) it else total }
+                }
+                if (left <= 0) break
+                if (left == prevLeft && total == prevTotal) break   // 两轮无变化 → 服务端还没入账，放弃
+                prevLeft = left
+                prevTotal = total
+                try { Thread.sleep(4000) } catch (_: InterruptedException) { }
             }
-            val got = apiGot + bubbleGot
-            Triple(got, if (got > 0) " · 领豆+${got}" else "", mid + bubbleGot)
+            val got = (total - b0).coerceAtLeast(0)
+            Triple(got, if (got > 0) " · 领豆+${got}" else "", total)
         } catch (e: Exception) { Triple(0, "（领取异常:${e.message?.take(40)}）", 0) }
     }
 
@@ -581,8 +668,10 @@ object Engine {
             // 已签≠领完：签到零请求，但气泡/任务豆独立于签到——补领一轮
             return try {
                 val jwt = getJwt(acc.bodyB64, acc.phone).also { acc.jwt = it }
-                val (got, tip, total) = receiveClouds(jwt, acc)
+                // ★ 顺序必须是「先做任务 → 再领豆」：做完任务才会产生新的待领气泡，
+                //   反过来先领只能领到上一轮残留的，当天新做的任务豆要等下次运行。
                 val tasks = doEasyTasks(jwt, acc)
+                val (got, tip, total) = receiveClouds(jwt, acc)
                 val taskNote = if (tasks.isEmpty()) "" else " · 任务${tasks.size}个"
                 val totalNote = if (total > 0) " · 共${total}豆" else ""
                 mutableListOf("今日已签${tip}${taskNote}${totalNote}")

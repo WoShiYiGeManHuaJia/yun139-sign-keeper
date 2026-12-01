@@ -186,3 +186,31 @@ grep -rn "ContactsContract\|MediaStore\|READ_SMS\|getExternalStorage" app/src/ma
 
 - [Shizuku](https://github.com/RikkaApps/Shizuku) — 免 Root 提权方案
 - 所有提交 Issue / PR 的贡献者
+
+---
+
+## 私有配置（签名 / 领豆通道）
+
+仓库**不含**签名证书、签名密码，也不含领豆用到的 `deviceId`。
+
+```bash
+cp signing.properties.example signing.properties
+# 编辑 signing.properties，填 storeFile / storePassword / smidPool 等
+```
+
+不建这个文件也能直接构建，只是产物不签名（`*-unsigned.apk`）、且 App 内需要手动填领豆通道。
+
+### 关于领豆 deviceId
+
+云朵中心 `POST /ycloud/signin/page/receiveV3` 会校验请求体里的 `deviceId`（65 字节随机数的 Base64）：
+
+| 传入 | 返回 |
+|---|---|
+| 空 | `code=615` 活动太火爆 |
+| 随机 65 字节 | `code=614` 锁定失败 |
+| 服务端已注册的真机值 | `code=0`，豆子到账 |
+
+不传这个值 → 任务显示完成、气泡也生成了，但**豆子永远领不到**。
+
+自己取一次的方法：Reqable / HttpCanary 抓中国移动云盘 App 的一次领豆请求，
+把 body 里的 `deviceId` 填进 `signing.properties` 的 `smidPool`（可放多个，失效自动切换）。

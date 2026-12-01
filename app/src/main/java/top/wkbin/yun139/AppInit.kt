@@ -20,6 +20,11 @@ class AppInit : Application() {
     override fun onCreate() {
         super.onCreate()
         try {
+            // 领豆接口的 deviceId：用户自己改过的存 SP，没存过用代码里的真机默认值
+            val sp = getSharedPreferences("cmcc_dev", MODE_PRIVATE)
+            sp.getString("smid", null)?.let { if (it.isNotBlank()) Engine.setDeviceId(it) }
+        } catch (_: Throwable) { }
+        try {
             // 粘性监听：即使 binder 已经就绪也会立刻回调
             Shizuku.addBinderReceivedListenerSticky {
                 runCatching { RunLog.add("🔗 Shizuku binder 已连接 v=${Shizuku.getVersion()}") }

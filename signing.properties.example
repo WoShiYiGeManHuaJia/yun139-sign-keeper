@@ -1,0 +1,13 @@
+# 复制为 signing.properties 后填自己的值（该文件已被 .gitignore 排除，不会入库）
+# 不建此文件也能构建，只是产物不签名、不内置领豆通道。
+
+# ── 签名（可选）──
+storeFile=keys/release.jks
+storePassword=
+keyAlias=
+keyPassword=
+
+# ── 领豆 deviceId 池（可选，多个用英文逗号分隔）──
+# 取值方法：Reqable 抓一次云朵中心领豆请求，把 POST /ycloud/signin/page/receiveV3
+# 请求体里的 deviceId 复制过来即可。留空则 App 内手动填。
+smidPool=
